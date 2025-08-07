@@ -1,0 +1,1662 @@
+openapi: 3.0.3
+info:
+  title: DipBot API
+  description: |
+    Cryptocurrency trading bot API for detecting and trading market dips.
+    Supports both REST endpoints and WebSocket connections for real-time data.
+  version: 1.0.0
+  contact:
+    name: DipBot Support
+    email: support@dipbot.io
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local development server
+  - url: https://api.dipbot.io/v1
+    description: Production server
+  - url: https://testnet.api.dipbot.io/v1
+    description: Testnet server
+
+tags:
+  - name: auth
+    description: Authentication endpoints
+  - name: users
+    description: User management
+  - name: bots
+    description: Bot management and control
+  - name: trades
+    description: Trade history and management
+  - name: strategies
+    description: Trading strategy configuration
+  - name: market
+    description: Market data and analysis
+  - name: health
+    description: System health and monitoring
+  - name: websocket
+    description: WebSocket events documentation
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    # Base schemas
+    UUID:
+      type: string
+      format: uuid
+      example: "550e8400-e29b-41d4-a716-446655440000"
+
+    Timestamp:
+      type: string
+      format: date-time
+      example: "2024-01-15T10:30:00Z"
+
+    # Error schemas
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: "VALIDATION_ERROR"
+        message:
+          type: string
+          example: "Invalid request parameters"
+        details:
+          type: object
+          additionalProperties: true
+
+    ValidationError:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  type: string
+              msg:
+                type: string
+              type:
+                type: string
+
+    # Auth schemas
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: "user@example.com"
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: "SecurePass123!"
+
+    LoginResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        refresh_token:
+          type: string
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        token_type:
+          type: string
+          example: "bearer"
+        expires_in:
+          type: integer
+          example: 3600
+        user:
+          $ref: '#/components/schemas/User'
+
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - username
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+        password:
+          type: string
+          format: password
+          minLength: 8
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+
+    # User schemas
+    User:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+        is_active:
+          type: boolean
+        is_verified:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    UserUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+        notification_settings:
+          type: object
+          properties:
+            email_notifications:
+              type: boolean
+            push_notifications:
+              type: boolean
+            trade_alerts:
+              type: boolean
+
+    # API Key schemas
+    APIKey:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        exchange:
+          type: string
+          enum: [bybit, binance, coinbase]
+        is_testnet:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_used_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    APIKeyCreate:
+      type: object
+      required:
+        - name
+        - exchange
+        - api_key
+        - api_secret
+      properties:
+        name:
+          type: string
+        exchange:
+          type: string
+          enum: [bybit, binance, coinbase]
+        api_key:
+          type: string
+        api_secret:
+          type: string
+        is_testnet:
+          type: boolean
+          default: false
+
+    # Bot schemas
+    BotStatus:
+      type: string
+      enum: [inactive, running, paused, error]
+
+    Bot:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        symbol:
+          type: string
+          example: "BTCUSDT"
+        status:
+          $ref: '#/components/schemas/BotStatus'
+        strategy_id:
+          $ref: '#/components/schemas/UUID'
+        api_key_id:
+          $ref: '#/components/schemas/UUID'
+        is_paper_trading:
+          type: boolean
+        max_position_size:
+          type: number
+          example: 1000.0
+        current_position:
+          type: number
+        total_trades:
+          type: integer
+        successful_trades:
+          type: integer
+        total_profit_loss:
+          type: number
+        last_trade_at:
+          $ref: '#/components/schemas/Timestamp'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+        strategy:
+          $ref: '#/components/schemas/BotStrategy'
+
+    BotCreate:
+      type: object
+      required:
+        - name
+        - symbol
+        - strategy_id
+        - api_key_id
+        - max_position_size
+      properties:
+        name:
+          type: string
+        symbol:
+          type: string
+        strategy_id:
+          $ref: '#/components/schemas/UUID'
+        api_key_id:
+          $ref: '#/components/schemas/UUID'
+        is_paper_trading:
+          type: boolean
+          default: true
+        max_position_size:
+          type: number
+          minimum: 0
+
+    BotUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        max_position_size:
+          type: number
+        is_paper_trading:
+          type: boolean
+
+    BotControl:
+      type: object
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          enum: [start, stop, pause, resume]
+
+    # Strategy schemas
+    BotStrategy:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        description:
+          type: string
+        strategy_type:
+          type: string
+          enum: [dip_buying, grid_trading, dca, custom]
+        config:
+          type: object
+          properties:
+            dip_threshold:
+              type: number
+              example: -5.0
+            recovery_target:
+              type: number
+              example: 2.0
+            stop_loss:
+              type: number
+              example: -10.0
+            take_profit:
+              type: number
+              example: 5.0
+            time_window:
+              type: string
+              example: "1h"
+            indicators:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  params:
+                    type: object
+        is_active:
+          type: boolean
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    StrategyCreate:
+      type: object
+      required:
+        - name
+        - strategy_type
+        - config
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        strategy_type:
+          type: string
+          enum: [dip_buying, grid_trading, dca, custom]
+        config:
+          type: object
+
+    # Trade schemas
+    TradeType:
+      type: string
+      enum: [buy, sell]
+
+    TradeStatus:
+      type: string
+      enum: [pending, filled, partial, cancelled, failed]
+
+    Trade:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        bot_id:
+          $ref: '#/components/schemas/UUID'
+        order_id:
+          type: string
+        symbol:
+          type: string
+        trade_type:
+          $ref: '#/components/schemas/TradeType'
+        status:
+          $ref: '#/components/schemas/TradeStatus'
+        entry_price:
+          type: number
+        exit_price:
+          type: number
+          nullable: true
+        quantity:
+          type: number
+        fees:
+          type: number
+        profit_loss:
+          type: number
+          nullable: true
+        profit_loss_percentage:
+          type: number
+          nullable: true
+        executed_at:
+          $ref: '#/components/schemas/Timestamp'
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    # Dip Event schemas
+    DipEvent:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        symbol:
+          type: string
+        detected_at:
+          $ref: '#/components/schemas/Timestamp'
+        price_at_detection:
+          type: number
+        dip_percentage:
+          type: number
+        recovery_price:
+          type: number
+          nullable: true
+        recovery_time:
+          $ref: '#/components/schemas/Timestamp'
+          nullable: true
+        triggered_bots:
+          type: integer
+        metadata:
+          type: object
+
+    # Market Data schemas
+    MarketTicker:
+      type: object
+      properties:
+        symbol:
+          type: string
+        last_price:
+          type: number
+        bid_price:
+          type: number
+        ask_price:
+          type: number
+        volume_24h:
+          type: number
+        price_change_24h:
+          type: number
+        price_change_percentage_24h:
+          type: number
+        high_24h:
+          type: number
+        low_24h:
+          type: number
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+
+    Kline:
+      type: object
+      properties:
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+        open:
+          type: number
+        high:
+          type: number
+        low:
+          type: number
+        close:
+          type: number
+        volume:
+          type: number
+
+    MarketAnalysis:
+      type: object
+      properties:
+        symbol:
+          type: string
+        current_price:
+          type: number
+        analysis:
+          type: object
+          properties:
+            trend:
+              type: string
+              enum: [bullish, bearish, neutral]
+            support_levels:
+              type: array
+              items:
+                type: number
+            resistance_levels:
+              type: array
+              items:
+                type: number
+            indicators:
+              type: object
+              properties:
+                rsi:
+                  type: number
+                macd:
+                  type: object
+                  properties:
+                    value:
+                      type: number
+                    signal:
+                      type: number
+                    histogram:
+                      type: number
+                moving_averages:
+                  type: object
+                  properties:
+                    sma_20:
+                      type: number
+                    sma_50:
+                      type: number
+                    ema_20:
+                      type: number
+        recommendation:
+          type: string
+          enum: [strong_buy, buy, hold, sell, strong_sell]
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    # Pagination
+    PaginationParams:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+        sort_by:
+          type: string
+        sort_order:
+          type: string
+          enum: [asc, desc]
+          default: desc
+
+    PaginatedResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {}
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+        pages:
+          type: integer
+
+    # Health Check schemas
+    HealthStatus:
+      type: string
+      enum: [healthy, degraded, unhealthy]
+
+    HealthCheck:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+        service:
+          type: string
+        version:
+          type: string
+
+    DetailedHealthCheck:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+        service:
+          type: string
+        version:
+          type: string
+        uptime_seconds:
+          type: number
+        uptime_human:
+          type: string
+        checks:
+          type: object
+          properties:
+            database:
+              type: object
+              properties:
+                status:
+                  type: string
+                latency_ms:
+                  type: number
+                database_size_mb:
+                  type: number
+                active_connections:
+                  type: integer
+            redis:
+              type: object
+              properties:
+                status:
+                  type: string
+                latency_ms:
+                  type: number
+                connected_clients:
+                  type: integer
+                used_memory:
+                  type: string
+            bybit_api:
+              type: object
+              properties:
+                status:
+                  type: string
+                latency_ms:
+                  type: number
+                time_sync_diff_seconds:
+                  type: number
+            system:
+              type: object
+              properties:
+                cpu_percent:
+                  type: number
+                memory_percent:
+                  type: number
+                disk_percent:
+                  type: number
+
+    # WebSocket Event schemas
+    WebSocketEvent:
+      type: object
+      required:
+        - event
+        - data
+      properties:
+        event:
+          type: string
+        data:
+          type: object
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
+
+    WebSocketSubscription:
+      type: object
+      required:
+        - action
+        - channels
+      properties:
+        action:
+          type: string
+          enum: [subscribe, unsubscribe]
+        channels:
+          type: array
+          items:
+            type: string
+            example: "trades:BTCUSDT"
+
+paths:
+  # Auth endpoints
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register new user
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '409':
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login user
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Refresh access token
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Logout user
+      operationId: logout
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "Logged out successfully"
+
+  # User endpoints
+  /users/me:
+    get:
+      tags: [users]
+      summary: Get current user
+      operationId: getCurrentUser
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    patch:
+      tags: [users]
+      summary: Update current user
+      operationId: updateCurrentUser
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/api-keys:
+    get:
+      tags: [users]
+      summary: List user API keys
+      operationId: listAPIKeys
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: API keys list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/APIKey'
+
+    post:
+      tags: [users]
+      summary: Create API key
+      operationId: createAPIKey
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/APIKeyCreate'
+      responses:
+        '201':
+          description: API key created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKey'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/api-keys/{id}:
+    delete:
+      tags: [users]
+      summary: Delete API key
+      operationId: deleteAPIKey
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '204':
+          description: API key deleted
+        '404':
+          description: API key not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # Bot endpoints
+  /bots:
+    get:
+      tags: [bots]
+      summary: List user bots
+      operationId: listBots
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/BotStatus'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Bots list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PaginatedResponse'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Bot'
+
+    post:
+      tags: [bots]
+      summary: Create new bot
+      operationId: createBot
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotCreate'
+      responses:
+        '201':
+          description: Bot created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bot'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /bots/{id}:
+    get:
+      tags: [bots]
+      summary: Get bot details
+      operationId: getBot
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Bot details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bot'
+        '404':
+          description: Bot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    patch:
+      tags: [bots]
+      summary: Update bot
+      operationId: updateBot
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotUpdate'
+      responses:
+        '200':
+          description: Bot updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bot'
+        '404':
+          description: Bot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      tags: [bots]
+      summary: Delete bot
+      operationId: deleteBot
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '204':
+          description: Bot deleted
+        '404':
+          description: Bot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /bots/{id}/control:
+    post:
+      tags: [bots]
+      summary: Control bot (start/stop/pause)
+      operationId: controlBot
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotControl'
+      responses:
+        '200':
+          description: Bot control action successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bot'
+        '400':
+          description: Invalid action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bot not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /bots/{id}/trades:
+    get:
+      tags: [bots, trades]
+      summary: Get bot trades
+      operationId: getBotTrades
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Bot trades
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PaginatedResponse'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Trade'
+
+  # Strategy endpoints
+  /strategies:
+    get:
+      tags: [strategies]
+      summary: List strategies
+      operationId: listStrategies
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Strategies list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BotStrategy'
+
+    post:
+      tags: [strategies]
+      summary: Create strategy
+      operationId: createStrategy
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StrategyCreate'
+      responses:
+        '201':
+          description: Strategy created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotStrategy'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /strategies/{id}:
+    get:
+      tags: [strategies]
+      summary: Get strategy details
+      operationId: getStrategy
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Strategy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotStrategy'
+        '404':
+          description: Strategy not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    patch:
+      tags: [strategies]
+      summary: Update strategy
+      operationId: updateStrategy
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotStrategy'
+      responses:
+        '200':
+          description: Strategy updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotStrategy'
+        '404':
+          description: Strategy not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      tags: [strategies]
+      summary: Delete strategy
+      operationId: deleteStrategy
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '204':
+          description: Strategy deleted
+        '404':
+          description: Strategy not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # Trade endpoints
+  /trades:
+    get:
+      tags: [trades]
+      summary: List all trades
+      operationId: listTrades
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TradeStatus'
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Trades list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PaginatedResponse'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Trade'
+
+  /trades/{id}:
+    get:
+      tags: [trades]
+      summary: Get trade details
+      operationId: getTrade
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Trade details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trade'
+        '404':
+          description: Trade not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # Market endpoints
+  /market/ticker/{symbol}:
+    get:
+      tags: [market]
+      summary: Get market ticker
+      operationId: getMarketTicker
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "BTCUSDT"
+      responses:
+        '200':
+          description: Market ticker
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketTicker'
+        '404':
+          description: Symbol not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /market/kline/{symbol}:
+    get:
+      tags: [market]
+      summary: Get kline data
+      operationId: getKlineData
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "BTCUSDT"
+        - name: interval
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [1m, 5m, 15m, 30m, 1h, 4h, 1d]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 200
+            maximum: 1000
+      responses:
+        '200':
+          description: Kline data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Kline'
+
+  /market/analysis/{symbol}:
+    get:
+      tags: [market]
+      summary: Get market analysis
+      operationId: getMarketAnalysis
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "BTCUSDT"
+      responses:
+        '200':
+          description: Market analysis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketAnalysis'
+        '404':
+          description: Symbol not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /market/dips:
+    get:
+      tags: [market]
+      summary: Get recent dip events
+      operationId: getDipEvents
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: symbol
+          in: query
+          schema:
+            type: string
+        - name: min_percentage
+          in: query
+          schema:
+            type: number
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Dip events
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PaginatedResponse'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/DipEvent'
+
+  # Health endpoints
+  /health:
+    get:
+      tags: [health]
+      summary: Basic health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheck'
+
+  /health/detailed:
+    get:
+      tags: [health]
+      summary: Detailed health check
+      operationId: detailedHealthCheck
+      responses:
+        '200':
+          description: Detailed health status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailedHealthCheck'
+
+  /health/ready:
+    get:
+      tags: [health]
+      summary: Readiness probe
+      operationId: readinessCheck
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ready"
+                  timestamp:
+                    $ref: '#/components/schemas/Timestamp'
+        '503':
+          description: Service not ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "not_ready"
+                  details:
+                    type: object
+
+  /health/live:
+    get:
+      tags: [health]
+      summary: Liveness probe
+      operationId: livenessCheck
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "alive"
+                  timestamp:
+                    $ref: '#/components/schemas/Timestamp'
+
+# WebSocket events documentation
+x-websocket-events:
+  connection:
+    description: WebSocket connection events
+    events:
+      - name: connected
+        description: Successfully connected to WebSocket
+        payload:
+          type: object
+          properties:
+            connection_id:
+              type: string
+            timestamp:
+              $ref: '#/components/schemas/Timestamp'
+
+      - name: disconnected
+        description: Disconnected from WebSocket
+        payload:
+          type: object
+          properties:
+            reason:
+              type: string
+            code:
+              type: integer
+
+      - name: error
+        description: WebSocket error occurred
+        payload:
+          type: object
+          properties:
+            message:
+              type: string
+            code:
+              type: string
+
+  market:
+    description: Market data events
+    events:
+      - name: ticker
+        description: Real-time ticker updates
+        channel: "ticker:{symbol}"
+        payload:
+          $ref: '#/components/schemas/MarketTicker'
+
+      - name: kline
+        description: Real-time kline updates
+        channel: "kline:{symbol}:{interval}"
+        payload:
+          $ref: '#/components/schemas/Kline'
+
+      - name: orderbook
+        description: Order book updates
+        channel: "orderbook:{symbol}"
+        payload:
+          type: object
+          properties:
+            symbol:
+              type: string
+            bids:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+            asks:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+            timestamp:
+              $ref: '#/components/schemas/Timestamp'
+
+  trading:
+    description: Trading events
+    events:
+      - name: trade_executed
+        description: Trade executed event
+        channel: "trades:{bot_id}"
+        payload:
+          $ref: '#/components/schemas/Trade'
+
+      - name: bot_status_changed
+        description: Bot status change event
+        channel: "bot:{bot_id}"
+        payload:
+          type: object
+          properties:
+            bot_id:
+              $ref: '#/components/schemas/UUID'
+            old_status:
+              $ref: '#/components/schemas/BotStatus'
+            new_status:
+              $ref: '#/components/schemas/BotStatus'
+            timestamp:
+              $ref: '#/components/schemas/Timestamp'
+
+      - name: dip_detected
+        description: Market dip detected
+        channel: "dips:{symbol}"
+        payload:
+          $ref: '#/components/schemas/DipEvent'
+
+      - name: position_update
+        description: Position update event
+        channel: "position:{bot_id}"
+        payload:
+          type: object
+          properties:
+            bot_id:
+              $ref: '#/components/schemas/UUID'
+            symbol:
+              type: string
+            position_size:
+              type: number
+            average_price:
+              type: number
+            unrealized_pnl:
+              type: number
+            timestamp:
+              $ref: '#/components/schemas/Timestamp'

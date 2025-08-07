@@ -1,0 +1,465 @@
+name: Integration Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: '0 2 * * *'  # Run daily at 2 AM UTC
+
+env:
+  PYTHON_VERSION: '3.11'
+  NODE_VERSION: '18'
+  COMPOSE_FILE: docker-compose.yml
+  COMPOSE_PROJECT_NAME: dipbot-integration
+
+jobs:
+  api-contract-tests:
+    name: API Contract Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Start services
+        run: |
+          docker-compose up -d postgres redis backend
+          sleep 10
+
+      - name: Wait for services to be ready
+        run: |
+          timeout 60 bash -c 'until docker-compose exec -T backend curl -f http://localhost:8000/api/v1/health; do sleep 2; done'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Newman
+        run: npm install -g newman newman-reporter-htmlextra
+
+      - name: Run API contract tests with Newman
+        run: |
+          newman run backend/tests/postman/DipBot-API.postman_collection.json \
+            --environment backend/tests/postman/DipBot-Test.postman_environment.json \
+            --reporters cli,json,htmlextra \
+            --reporter-json-export newman-results.json \
+            --reporter-htmlextra-export newman-report.html
+
+      - name: Upload Newman results
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: api-contract-test-results
+          path: |
+            newman-results.json
+            newman-report.html
+
+      - name: Validate OpenAPI compliance
+        run: |
+          npm install -g @stoplight/prism-cli
+          prism proxy backend/openapi.yaml http://localhost:8000 &
+          PRISM_PID=$!
+          sleep 5
+          
+          # Run tests against proxy to validate OpenAPI compliance
+          curl -f http://localhost:4010/api/v1/health
+          
+          kill $PRISM_PID
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  e2e-tests:
+    name: E2E Tests with Playwright
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Start all services
+        run: |
+          docker-compose up -d
+          sleep 15
+
+      - name: Wait for services to be ready
+        run: |
+          timeout 60 bash -c 'until curl -f http://localhost:3000; do sleep 2; done'
+          timeout 60 bash -c 'until curl -f http://localhost:8000/api/v1/health; do sleep 2; done'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Playwright
+        working-directory: frontend
+        run: |
+          npm install -D @playwright/test
+          npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run E2E tests
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
+        run: |
+          npx playwright test \
+            --browser=${{ matrix.browser }} \
+            --reporter=html \
+            --reporter=json \
+            --output=playwright-report-${{ matrix.browser }}.json
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: |
+            frontend/playwright-report/
+            frontend/playwright-report-${{ matrix.browser }}.json
+            frontend/test-results/
+
+      - name: Upload Playwright traces
+        uses: actions/upload-artifact@v3
+        if: failure()
+        with:
+          name: playwright-traces-${{ matrix.browser }}
+          path: frontend/test-results/
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  performance-tests:
+    name: Performance Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Start services
+        run: |
+          docker-compose up -d
+          sleep 15
+
+      - name: Wait for services to be ready
+        run: |
+          timeout 60 bash -c 'until curl -f http://localhost:8000/api/v1/health; do sleep 2; done'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Locust
+        run: |
+          pip install locust
+
+      - name: Run performance tests with Locust
+        run: |
+          locust \
+            --headless \
+            --users 100 \
+            --spawn-rate 10 \
+            --run-time 60s \
+            --host http://localhost:8000 \
+            --locustfile backend/tests/performance/locustfile.py \
+            --html performance-report.html \
+            --csv performance-results
+
+      - name: Upload performance results
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: performance-test-results
+          path: |
+            performance-report.html
+            performance-results_*.csv
+
+      - name: Check performance thresholds
+        run: |
+          python backend/tests/performance/check_thresholds.py \
+            --stats-file performance-results_stats.csv \
+            --p95-threshold 1000 \
+            --error-rate-threshold 0.01
+
+      - name: Run K6 load tests
+        run: |
+          docker run --rm \
+            --network host \
+            -v $PWD/backend/tests/k6:/scripts \
+            grafana/k6 run /scripts/load-test.js \
+            --out json=k6-results.json
+
+      - name: Upload K6 results
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: k6-test-results
+          path: k6-results.json
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  security-tests:
+    name: Security Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Start services
+        run: |
+          docker-compose up -d
+          sleep 15
+
+      - name: Wait for services to be ready
+        run: |
+          timeout 60 bash -c 'until curl -f http://localhost:8000/api/v1/health; do sleep 2; done'
+
+      - name: Run OWASP ZAP security scan
+        run: |
+          docker run --rm \
+            --network host \
+            -v $PWD:/zap/wrk/:rw \
+            -t owasp/zap2docker-stable zap-api-scan.py \
+            -t http://localhost:8000/api/v1/openapi.json \
+            -f openapi \
+            -r zap-report.html \
+            -J zap-report.json
+
+      - name: Upload ZAP report
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: zap-security-report
+          path: |
+            zap-report.html
+            zap-report.json
+
+      - name: Run SQLMap for SQL injection testing
+        continue-on-error: true
+        run: |
+          docker run --rm \
+            --network host \
+            -v $PWD:/sqlmap \
+            cooltech/sqlmap \
+            -u "http://localhost:8000/api/v1/users/me" \
+            --batch \
+            --random-agent \
+            --level=1 \
+            --risk=1 \
+            --output-dir=/sqlmap/sqlmap-results
+
+      - name: Upload SQLMap results
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: sqlmap-results
+          path: sqlmap-results/
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  websocket-tests:
+    name: WebSocket Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Start services
+        run: |
+          docker-compose up -d
+          sleep 15
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install WebSocket test dependencies
+        run: |
+          npm install -g ws jest
+
+      - name: Run WebSocket tests
+        run: |
+          node backend/tests/websocket/test-websocket.js
+
+      - name: Test WebSocket performance
+        run: |
+          npm install -g artillery
+          artillery run backend/tests/websocket/artillery-websocket.yml \
+            --output websocket-perf-results.json
+
+      - name: Upload WebSocket test results
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: websocket-test-results
+          path: websocket-perf-results.json
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  database-migration-tests:
+    name: Database Migration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Start database
+        run: |
+          docker-compose up -d postgres
+          sleep 10
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          pip install poetry
+          poetry install
+
+      - name: Test migrations up
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://dipbot_user:dipbot_pass@localhost:5432/dipbot
+        run: |
+          poetry run alembic upgrade head
+
+      - name: Test migrations down and up
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://dipbot_user:dipbot_pass@localhost:5432/dipbot
+        run: |
+          poetry run alembic downgrade base
+          poetry run alembic upgrade head
+
+      - name: Test migration rollback
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://dipbot_user:dipbot_pass@localhost:5432/dipbot
+        run: |
+          poetry run alembic downgrade -1
+          poetry run alembic upgrade head
+
+      - name: Generate migration report
+        working-directory: backend
+        run: |
+          poetry run alembic history --verbose > migration-history.txt
+
+      - name: Upload migration report
+        uses: actions/upload-artifact@v3
+        with:
+          name: migration-report
+          path: backend/migration-history.txt
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  chaos-engineering:
+    name: Chaos Engineering Tests
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Start services
+        run: |
+          docker-compose up -d
+          sleep 15
+
+      - name: Install Chaos Toolkit
+        run: |
+          pip install chaostoolkit chaostoolkit-kubernetes
+
+      - name: Run chaos experiments
+        continue-on-error: true
+        run: |
+          chaos run backend/tests/chaos/network-latency.json
+          chaos run backend/tests/chaos/container-kill.json
+          chaos run backend/tests/chaos/cpu-stress.json
+
+      - name: Generate chaos report
+        run: |
+          chaos report --export-format=html > chaos-report.html
+
+      - name: Upload chaos report
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: chaos-engineering-report
+          path: chaos-report.html
+
+      - name: Clean up
+        if: always()
+        run: docker-compose down -v
+
+  report:
+    name: Generate Test Report
+    runs-on: ubuntu-latest
+    needs: [api-contract-tests, e2e-tests, performance-tests, security-tests, websocket-tests, database-migration-tests]
+    if: always()
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v3
+
+      - name: Generate combined report
+        run: |
+          echo "# Integration Test Report" > report.md
+          echo "Date: $(date)" >> report.md
+          echo "Branch: ${{ github.ref_name }}" >> report.md
+          echo "Commit: ${{ github.sha }}" >> report.md
+          echo "" >> report.md
+          
+          echo "## Test Results Summary" >> report.md
+          echo "- API Contract Tests: ${{ needs.api-contract-tests.result }}" >> report.md
+          echo "- E2E Tests: ${{ needs.e2e-tests.result }}" >> report.md
+          echo "- Performance Tests: ${{ needs.performance-tests.result }}" >> report.md
+          echo "- Security Tests: ${{ needs.security-tests.result }}" >> report.md
+          echo "- WebSocket Tests: ${{ needs.websocket-tests.result }}" >> report.md
+          echo "- Database Migration Tests: ${{ needs.database-migration-tests.result }}" >> report.md
+
+      - name: Upload combined report
+        uses: actions/upload-artifact@v3
+        with:
+          name: integration-test-report
+          path: report.md
+
+      - name: Comment on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('report.md', 'utf8');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: report
+            });
