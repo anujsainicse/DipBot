@@ -1,0 +1,26 @@
+# Code Owners for DipBot
+# These owners will be automatically requested for review
+
+# Global owners
+* @yourusername
+
+# Backend
+/backend/ @backend-team
+/backend/app/api/ @api-team
+/backend/app/services/trading/ @trading-team
+/backend/tests/ @qa-team
+
+# Frontend
+/frontend/ @frontend-team
+/frontend/src/components/ @ui-team
+/frontend/src/services/ @frontend-team
+
+# Infrastructure
+/docker-compose.yml @devops-team
+/Dockerfile @devops-team
+/.github/ @devops-team
+/Makefile @devops-team
+
+# Documentation
+*.md @docs-team
+/docs/ @docs-team

@@ -1,375 +1,346 @@
-# ============================================
-# DipBot Makefile
-# ============================================
-# Development automation commands for DipBot
-# Run 'make help' to see available commands
+# DipBot Development Makefile
+# Provides convenient commands for development workflow
 
-# Shell configuration
-SHELL := /bin/bash
-.SHELLFLAGS := -eu -o pipefail -c
-
-# Make configuration
-.DEFAULT_GOAL := help
-.DELETE_ON_ERROR:
-.SUFFIXES:
-.PHONY: help setup dev test clean logs
-
-# Color output
-RED := \033[0;31m
-GREEN := \033[0;32m
-YELLOW := \033[0;33m
-BLUE := \033[0;34m
-NC := \033[0m # No Color
-
-# Project variables
-PROJECT_NAME := dipbot
-DOCKER_COMPOSE := docker-compose
-BACKEND_DIR := backend
-FRONTEND_DIR := frontend
-PYTHON_VERSION := 3.11
-NODE_VERSION := 18
-
-# Docker compose files
-COMPOSE_FILE := docker-compose.yml
-COMPOSE_PROD_FILE := docker-compose.prod.yml
-
-# Detect OS for platform-specific commands
-UNAME_S := $(shell uname -s)
-ifeq ($(UNAME_S),Linux)
-    OPEN_CMD := xdg-open
-endif
-ifeq ($(UNAME_S),Darwin)
-    OPEN_CMD := open
-endif
-
-# ============================================
-# Help Command
-# ============================================
+.PHONY: help
 help: ## Show this help message
-	@echo -e "$(BLUE)DipBot Development Commands$(NC)"
-	@echo -e "$(YELLOW)==============================$(NC)"
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
-		awk 'BEGIN {FS = ":.*?## "}; {printf "$(GREEN)%-20s$(NC) %s\n", $$1, $$2}'
-	@echo ""
-	@echo -e "$(YELLOW)Usage:$(NC) make [command]"
-	@echo -e "$(YELLOW)Example:$(NC) make dev"
+	@echo "DipBot Development Commands"
+	@echo "============================"
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
-# ============================================
-# Setup Commands
-# ============================================
-setup: ## Initial project setup (install dependencies, create .env, build containers)
-	@echo -e "$(BLUE)🚀 Setting up DipBot...$(NC)"
-	
-	# Check for required tools
-	@command -v docker >/dev/null 2>&1 || { echo -e "$(RED)❌ Docker is not installed$(NC)"; exit 1; }
-	@command -v docker-compose >/dev/null 2>&1 || { echo -e "$(RED)❌ Docker Compose is not installed$(NC)"; exit 1; }
-	
-	# Create .env file if it doesn't exist
-	@if [ ! -f .env ]; then \
-		echo -e "$(YELLOW)📝 Creating .env file from .env.example...$(NC)"; \
-		cp .env.example .env; \
-		echo -e "$(GREEN)✅ .env file created. Please update with your values.$(NC)"; \
-	else \
-		echo -e "$(GREEN)✅ .env file already exists$(NC)"; \
-	fi
-	
-	# Create necessary directories
-	@echo -e "$(YELLOW)📁 Creating project directories...$(NC)"
-	@mkdir -p $(BACKEND_DIR)/{app,tests,alembic,scripts,logs}
-	@mkdir -p $(FRONTEND_DIR)/{src,public,tests}
-	@mkdir -p .github/workflows
-	
-	# Setup Python virtual environment for local development
-	@echo -e "$(YELLOW)🐍 Setting up Python environment...$(NC)"
-	@if [ ! -d "$(BACKEND_DIR)/venv" ]; then \
-		cd $(BACKEND_DIR) && python$(PYTHON_VERSION) -m venv venv; \
-		echo -e "$(GREEN)✅ Python virtual environment created$(NC)"; \
-	fi
-	
-	# Install Python dependencies
-	@if [ -f "$(BACKEND_DIR)/requirements.txt" ]; then \
-		echo -e "$(YELLOW)📦 Installing Python dependencies...$(NC)"; \
-		cd $(BACKEND_DIR) && ./venv/bin/pip install -r requirements.txt; \
-	fi
-	
-	# Install Node dependencies
-	@if [ -f "$(FRONTEND_DIR)/package.json" ]; then \
-		echo -e "$(YELLOW)📦 Installing Node dependencies...$(NC)"; \
-		cd $(FRONTEND_DIR) && npm install; \
-	fi
-	
-	# Build Docker images
-	@echo -e "$(YELLOW)🐳 Building Docker images...$(NC)"
-	@$(DOCKER_COMPOSE) build --parallel
-	
-	# Initialize database
-	@echo -e "$(YELLOW)🗄️ Initializing database...$(NC)"
-	@$(DOCKER_COMPOSE) up -d postgres redis
-	@sleep 5  # Wait for services to start
-	@$(DOCKER_COMPOSE) down
-	
-	@echo -e "$(GREEN)✅ Setup complete! Run 'make dev' to start development.$(NC)"
-
-# ============================================
-# Development Commands
-# ============================================
-dev: ## Start development environment (all services with hot reload)
-	@echo -e "$(BLUE)🚀 Starting DipBot development environment...$(NC)"
-	@$(DOCKER_COMPOSE) up -d
-	@echo -e "$(GREEN)✅ Services started!$(NC)"
-	@echo ""
-	@echo -e "$(YELLOW)📍 Service URLs:$(NC)"
-	@echo -e "  Frontend:       $(BLUE)http://localhost:5173$(NC)"
-	@echo -e "  Backend API:    $(BLUE)http://localhost:8000$(NC)"
-	@echo -e "  API Docs:       $(BLUE)http://localhost:8000/docs$(NC)"
-	@echo -e "  Database Admin: $(BLUE)http://localhost:8080$(NC)"
-	@echo -e "  Flower:         $(BLUE)http://localhost:5555$(NC)"
-	@echo ""
-	@echo -e "$(YELLOW)📋 Commands:$(NC)"
-	@echo -e "  View logs:      $(GREEN)make logs$(NC)"
-	@echo -e "  Stop services:  $(GREEN)make stop$(NC)"
-	@echo -e "  Run tests:      $(GREEN)make test$(NC)"
-
-dev-backend: ## Start only backend services (API, DB, Redis)
-	@echo -e "$(BLUE)🚀 Starting backend services...$(NC)"
-	@$(DOCKER_COMPOSE) up -d postgres redis backend celery-worker celery-beat
-	@echo -e "$(GREEN)✅ Backend services started!$(NC)"
-
-dev-frontend: ## Start only frontend service
-	@echo -e "$(BLUE)🚀 Starting frontend service...$(NC)"
-	@$(DOCKER_COMPOSE) up -d frontend
-	@echo -e "$(GREEN)✅ Frontend service started!$(NC)"
-
-dev-local: ## Run services locally without Docker (requires local setup)
-	@echo -e "$(BLUE)🚀 Starting local development...$(NC)"
-	@trap 'kill 0' INT; \
-	(cd $(BACKEND_DIR) && ./venv/bin/uvicorn app.main:app --reload --port 8000) & \
-	(cd $(FRONTEND_DIR) && npm run dev) & \
-	wait
-
-# ============================================
-# Docker Commands
-# ============================================
-build: ## Build Docker images
-	@echo -e "$(YELLOW)🐳 Building Docker images...$(NC)"
-	@$(DOCKER_COMPOSE) build --parallel
-	@echo -e "$(GREEN)✅ Build complete!$(NC)"
-
-rebuild: ## Rebuild Docker images (no cache)
-	@echo -e "$(YELLOW)🐳 Rebuilding Docker images (no cache)...$(NC)"
-	@$(DOCKER_COMPOSE) build --no-cache --parallel
-	@echo -e "$(GREEN)✅ Rebuild complete!$(NC)"
-
-up: ## Start all services in background
-	@$(DOCKER_COMPOSE) up -d
-
-down: ## Stop all services
-	@echo -e "$(YELLOW)⏹️ Stopping services...$(NC)"
-	@$(DOCKER_COMPOSE) down
-	@echo -e "$(GREEN)✅ Services stopped!$(NC)"
-
-stop: ## Stop all services (alias for down)
-	@$(MAKE) down
-
-restart: ## Restart all services
-	@echo -e "$(YELLOW)🔄 Restarting services...$(NC)"
-	@$(DOCKER_COMPOSE) restart
-	@echo -e "$(GREEN)✅ Services restarted!$(NC)"
-
-ps: ## Show running services
-	@$(DOCKER_COMPOSE) ps
-
-# ============================================
-# Database Commands
-# ============================================
-db-migrate: ## Run database migrations
-	@echo -e "$(YELLOW)🗄️ Running database migrations...$(NC)"
-	@$(DOCKER_COMPOSE) exec backend alembic upgrade head
-	@echo -e "$(GREEN)✅ Migrations complete!$(NC)"
-
-db-rollback: ## Rollback last database migration
-	@echo -e "$(YELLOW)🗄️ Rolling back last migration...$(NC)"
-	@$(DOCKER_COMPOSE) exec backend alembic downgrade -1
-	@echo -e "$(GREEN)✅ Rollback complete!$(NC)"
-
-db-reset: ## Reset database (drop and recreate)
-	@echo -e "$(RED)⚠️ This will delete all data! Press Ctrl+C to cancel...$(NC)"
-	@sleep 3
-	@echo -e "$(YELLOW)🗄️ Resetting database...$(NC)"
-	@$(DOCKER_COMPOSE) down -v
-	@$(DOCKER_COMPOSE) up -d postgres
+# Environment setup
+.PHONY: dev-setup
+dev-setup: ## First time setup - install dependencies and initialize
+	@echo "🚀 Starting DipBot development setup..."
+	@echo "Creating .env file from template..."
+	@cp -n .env.example .env || true
+	@echo "Creating required directories..."
+	@mkdir -p logs/backend logs/frontend scripts/init-db
+	@echo "Building Docker images..."
+	@docker-compose build --no-cache
+	@echo "Starting services..."
+	@docker-compose up -d postgres redis
+	@echo "Waiting for database..."
 	@sleep 5
-	@$(DOCKER_COMPOSE) exec backend alembic upgrade head
-	@echo -e "$(GREEN)✅ Database reset complete!$(NC)"
+	@echo "Running database migrations..."
+	@docker-compose run --rm backend alembic upgrade head
+	@echo "✅ Setup complete! Run 'make dev' to start all services"
 
-db-shell: ## Open PostgreSQL shell
-	@$(DOCKER_COMPOSE) exec postgres psql -U ${POSTGRES_USER:-dipbot_user} -d ${POSTGRES_DB:-dipbot}
+.PHONY: dev
+dev: ## Start all development services with hot reload
+	@echo "🚀 Starting DipBot in development mode..."
+	@docker-compose up -d
+	@echo "✅ Services started!"
+	@echo "📱 Frontend: http://localhost:3000"
+	@echo "🔧 Backend API: http://localhost:8000"
+	@echo "📊 API Docs: http://localhost:8000/docs"
+	@echo "🗄️ pgAdmin: http://localhost:5050"
+	@echo "📮 Redis Commander: http://localhost:8081"
+	@echo "Use 'make logs' to view logs or 'make stop' to stop services"
 
-db-backup: ## Create database backup
-	@echo -e "$(YELLOW)💾 Creating database backup...$(NC)"
-	@mkdir -p backups
-	@$(DOCKER_COMPOSE) exec postgres pg_dump -U ${POSTGRES_USER:-dipbot_user} ${POSTGRES_DB:-dipbot} | gzip > backups/dipbot_$(shell date +%Y%m%d_%H%M%S).sql.gz
-	@echo -e "$(GREEN)✅ Backup created in backups/ directory$(NC)"
+.PHONY: dev-tools
+dev-tools: ## Start development tools (pgAdmin, Redis Commander, etc.)
+	@echo "🔧 Starting development tools..."
+	@docker-compose --profile tools up -d
+	@echo "✅ Tools started!"
+	@echo "🗄️ pgAdmin: http://localhost:5050 (admin@dipbot.io / admin123)"
+	@echo "📮 Redis Commander: http://localhost:8081 (admin / admin123)"
+	@echo "📧 MailHog: http://localhost:8025"
 
-# ============================================
-# Testing Commands
-# ============================================
-test: ## Run all tests (backend and frontend)
-	@echo -e "$(BLUE)🧪 Running all tests...$(NC)"
-	@$(MAKE) test-backend
-	@$(MAKE) test-frontend
-	@echo -e "$(GREEN)✅ All tests complete!$(NC)"
+.PHONY: stop
+stop: ## Stop all services
+	@echo "⏹️ Stopping all services..."
+	@docker-compose stop
+	@echo "✅ Services stopped"
 
-test-backend: ## Run backend tests
-	@echo -e "$(YELLOW)🧪 Running backend tests...$(NC)"
-	@$(DOCKER_COMPOSE) exec backend pytest tests/ -v --cov=app --cov-report=term-missing
+.PHONY: down
+down: ## Stop and remove all containers
+	@echo "⏹️ Stopping and removing containers..."
+	@docker-compose down
+	@echo "✅ Containers removed"
 
-test-frontend: ## Run frontend tests
-	@echo -e "$(YELLOW)🧪 Running frontend tests...$(NC)"
-	@$(DOCKER_COMPOSE) exec frontend npm test
+.PHONY: restart
+restart: ## Restart all services
+	@echo "🔄 Restarting all services..."
+	@docker-compose restart
+	@echo "✅ Services restarted"
 
-test-watch: ## Run tests in watch mode
-	@echo -e "$(YELLOW)🧪 Running tests in watch mode...$(NC)"
-	@$(DOCKER_COMPOSE) exec backend pytest-watch tests/ &
-	@$(DOCKER_COMPOSE) exec frontend npm run test:watch
+# Logging commands
+.PHONY: logs
+logs: ## View logs for all services
+	@docker-compose logs -f --tail=100
 
-lint: ## Run linters (Python and TypeScript)
-	@echo -e "$(YELLOW)🔍 Running linters...$(NC)"
-	@$(MAKE) lint-backend
-	@$(MAKE) lint-frontend
-	@echo -e "$(GREEN)✅ Linting complete!$(NC)"
-
-lint-backend: ## Run Python linters
-	@echo -e "$(YELLOW)🔍 Linting Python code...$(NC)"
-	@$(DOCKER_COMPOSE) exec backend black app/ tests/
-	@$(DOCKER_COMPOSE) exec backend flake8 app/ tests/
-	@$(DOCKER_COMPOSE) exec backend mypy app/
-
-lint-frontend: ## Run TypeScript/ESLint
-	@echo -e "$(YELLOW)🔍 Linting TypeScript code...$(NC)"
-	@$(DOCKER_COMPOSE) exec frontend npm run lint
-	@$(DOCKER_COMPOSE) exec frontend npm run format
-
-# ============================================
-# Logging Commands
-# ============================================
-logs: ## View logs from all services
-	@$(DOCKER_COMPOSE) logs -f --tail=100
-
+.PHONY: logs-backend
 logs-backend: ## View backend logs
-	@$(DOCKER_COMPOSE) logs -f --tail=100 backend
+	@docker-compose logs -f --tail=100 backend
 
+.PHONY: logs-frontend
 logs-frontend: ## View frontend logs
-	@$(DOCKER_COMPOSE) logs -f --tail=100 frontend
+	@docker-compose logs -f --tail=100 frontend
 
+.PHONY: logs-db
 logs-db: ## View database logs
-	@$(DOCKER_COMPOSE) logs -f --tail=100 postgres
+	@docker-compose logs -f --tail=100 postgres
 
+.PHONY: logs-redis
 logs-redis: ## View Redis logs
-	@$(DOCKER_COMPOSE) logs -f --tail=100 redis
+	@docker-compose logs -f --tail=100 redis
 
-logs-celery: ## View Celery logs
-	@$(DOCKER_COMPOSE) logs -f --tail=100 celery-worker celery-beat
+# Shell access
+.PHONY: shell-backend
+shell-backend: ## Enter backend container shell
+	@docker-compose exec backend /bin/bash
 
-# ============================================
-# Shell Access Commands
-# ============================================
-shell-backend: ## Open shell in backend container
-	@$(DOCKER_COMPOSE) exec backend /bin/bash
+.PHONY: shell-frontend
+shell-frontend: ## Enter frontend container shell
+	@docker-compose exec frontend /bin/sh
 
-shell-frontend: ## Open shell in frontend container
-	@$(DOCKER_COMPOSE) exec frontend /bin/sh
+.PHONY: shell-db
+shell-db: ## Enter PostgreSQL shell
+	@docker-compose exec postgres psql -U dipbot_user -d dipbot
 
-shell-python: ## Open Python shell with app context
-	@$(DOCKER_COMPOSE) exec backend python -i -c "from app.main import *"
+.PHONY: shell-redis
+shell-redis: ## Enter Redis CLI
+	@docker-compose exec redis redis-cli -a dipbot_redis_pass
 
-# ============================================
-# Cleanup Commands
-# ============================================
-clean: ## Clean up everything (containers, volumes, cache)
-	@echo -e "$(RED)⚠️ This will delete all containers, volumes, and cache! Press Ctrl+C to cancel...$(NC)"
-	@sleep 3
-	@echo -e "$(YELLOW)🧹 Cleaning up...$(NC)"
-	
-	# Stop and remove containers
-	@$(DOCKER_COMPOSE) down -v --remove-orphans
-	
-	# Remove Docker images
-	@docker images -q $(PROJECT_NAME)* | xargs -r docker rmi -f
-	
-	# Clean Python cache
-	@find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
-	@find . -type f -name "*.pyo" -delete 2>/dev/null || true
-	@find . -type d -name "*.egg-info" -exec rm -rf {} + 2>/dev/null || true
-	@find . -type d -name ".pytest_cache" -exec rm -rf {} + 2>/dev/null || true
-	@find . -type d -name ".mypy_cache" -exec rm -rf {} + 2>/dev/null || true
-	
-	# Clean Node cache
-	@rm -rf $(FRONTEND_DIR)/node_modules 2>/dev/null || true
-	@rm -rf $(FRONTEND_DIR)/.next 2>/dev/null || true
-	@rm -rf $(FRONTEND_DIR)/dist 2>/dev/null || true
-	
-	# Clean logs
-	@rm -rf $(BACKEND_DIR)/logs/* 2>/dev/null || true
-	
-	@echo -e "$(GREEN)✅ Cleanup complete!$(NC)"
+# Database commands
+.PHONY: db-migrate
+db-migrate: ## Run database migrations
+	@echo "🗄️ Running database migrations..."
+	@docker-compose exec backend alembic upgrade head
+	@echo "✅ Migrations complete"
 
-clean-cache: ## Clean only cache files
-	@echo -e "$(YELLOW)🧹 Cleaning cache files...$(NC)"
-	@find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-	@find . -type d -name ".pytest_cache" -exec rm -rf {} + 2>/dev/null || true
-	@find . -type d -name ".mypy_cache" -exec rm -rf {} + 2>/dev/null || true
-	@rm -rf $(FRONTEND_DIR)/.next 2>/dev/null || true
-	@echo -e "$(GREEN)✅ Cache cleaned!$(NC)"
+.PHONY: db-rollback
+db-rollback: ## Rollback last migration
+	@echo "⏪ Rolling back last migration..."
+	@docker-compose exec backend alembic downgrade -1
+	@echo "✅ Rollback complete"
 
-# ============================================
-# Production Commands
-# ============================================
+.PHONY: db-reset
+db-reset: ## Reset database (WARNING: destroys all data)
+	@echo "⚠️ WARNING: This will destroy all data!"
+	@read -p "Are you sure? (y/N): " confirm && [ "$$confirm" = "y" ] || exit 1
+	@echo "🗄️ Resetting database..."
+	@docker-compose exec backend alembic downgrade base
+	@docker-compose exec backend alembic upgrade head
+	@docker-compose exec postgres psql -U dipbot_user -d dipbot -f /docker-entrypoint-initdb.d/02-seed-data.sql
+	@echo "✅ Database reset complete"
+
+.PHONY: db-seed
+db-seed: ## Seed database with test data
+	@echo "🌱 Seeding database..."
+	@docker-compose exec postgres psql -U dipbot_user -d dipbot -f /docker-entrypoint-initdb.d/02-seed-data.sql
+	@echo "✅ Database seeded"
+
+.PHONY: db-backup
+db-backup: ## Backup database
+	@echo "💾 Backing up database..."
+	@mkdir -p backups
+	@docker-compose exec postgres pg_dump -U dipbot_user dipbot | gzip > backups/dipbot_$$(date +%Y%m%d_%H%M%S).sql.gz
+	@echo "✅ Database backed up to backups/"
+
+.PHONY: db-restore
+db-restore: ## Restore database from backup (requires BACKUP_FILE)
+	@if [ -z "$(BACKUP_FILE)" ]; then echo "❌ Please specify BACKUP_FILE=<path>"; exit 1; fi
+	@echo "📥 Restoring database from $(BACKUP_FILE)..."
+	@gunzip -c $(BACKUP_FILE) | docker-compose exec -T postgres psql -U dipbot_user dipbot
+	@echo "✅ Database restored"
+
+# Testing commands
+.PHONY: test
+test: ## Run all tests
+	@echo "🧪 Running all tests..."
+	@make test-backend
+	@make test-frontend
+	@make test-integration
+	@echo "✅ All tests passed"
+
+.PHONY: test-backend
+test-backend: ## Run backend tests
+	@echo "🧪 Running backend tests..."
+	@docker-compose exec backend pytest -v
+
+.PHONY: test-frontend
+test-frontend: ## Run frontend tests
+	@echo "🧪 Running frontend tests..."
+	@docker-compose exec frontend npm test -- --watchAll=false
+
+.PHONY: test-integration
+test-integration: ## Run integration tests
+	@echo "🧪 Running integration tests..."
+	@docker-compose exec backend pytest tests/test_integration.py -v
+
+.PHONY: test-watch
+test-watch: ## Run tests in watch mode
+	@echo "👀 Running tests in watch mode..."
+	@docker-compose exec backend pytest-watch
+
+# Code quality
+.PHONY: lint
+lint: ## Run linters
+	@echo "🔍 Running linters..."
+	@make lint-backend
+	@make lint-frontend
+	@echo "✅ Linting complete"
+
+.PHONY: lint-backend
+lint-backend: ## Run backend linters
+	@echo "🔍 Linting backend..."
+	@docker-compose exec backend black --check app/
+	@docker-compose exec backend isort --check-only app/
+	@docker-compose exec backend flake8 app/
+	@docker-compose exec backend mypy app/
+
+.PHONY: format
+format: ## Format code
+	@echo "✨ Formatting code..."
+	@make format-backend
+	@make format-frontend
+	@echo "✅ Formatting complete"
+
+.PHONY: format-backend
+format-backend: ## Format backend code
+	@echo "✨ Formatting backend..."
+	@docker-compose exec backend black app/
+	@docker-compose exec backend isort app/
+
+.PHONY: lint-frontend
+lint-frontend: ## Run frontend linters
+	@echo "🔍 Linting frontend..."
+	@docker-compose exec frontend npm run lint
+
+.PHONY: format-frontend
+format-frontend: ## Format frontend code
+	@echo "✨ Formatting frontend..."
+	@docker-compose exec frontend npm run format
+
+# Build commands
+.PHONY: build
+build: ## Build all Docker images
+	@echo "🔨 Building Docker images..."
+	@docker-compose build
+	@echo "✅ Build complete"
+
+.PHONY: build-backend
+build-backend: ## Build backend image
+	@echo "🔨 Building backend image..."
+	@docker-compose build backend
+	@echo "✅ Backend build complete"
+
+.PHONY: build-frontend
+build-frontend: ## Build frontend image
+	@echo "🔨 Building frontend image..."
+	@docker-compose build frontend
+	@echo "✅ Frontend build complete"
+
+.PHONY: rebuild
+rebuild: ## Rebuild all images without cache
+	@echo "🔨 Rebuilding all images..."
+	@docker-compose build --no-cache
+	@echo "✅ Rebuild complete"
+
+# Monitoring
+.PHONY: monitor
+monitor: ## Start monitoring stack (Prometheus + Grafana)
+	@echo "📊 Starting monitoring stack..."
+	@docker-compose --profile monitoring up -d
+	@echo "✅ Monitoring started!"
+	@echo "📊 Prometheus: http://localhost:9090"
+	@echo "📈 Grafana: http://localhost:3001 (admin / admin123)"
+
+.PHONY: stats
+stats: ## Show container statistics
+	@docker stats --no-stream
+
+.PHONY: ps
+ps: ## Show running containers
+	@docker-compose ps
+
+# Debugging
+.PHONY: debug-backend
+debug-backend: ## Start backend with debugger attached
+	@echo "🐛 Starting backend in debug mode..."
+	@echo "Attach debugger to localhost:5678"
+	@docker-compose exec backend python -m debugpy --listen 0.0.0.0:5678 --wait-for-client -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+.PHONY: debug-frontend
+debug-frontend: ## Start frontend with debugging enabled
+	@echo "🐛 Starting frontend in debug mode..."
+	@echo "Open Chrome DevTools or React DevTools"
+	@docker-compose exec frontend npm run start:debug
+
+# Cleanup
+.PHONY: clean
+clean: ## Remove all containers, volumes, and images
+	@echo "⚠️ WARNING: This will remove all containers, volumes, and images!"
+	@read -p "Are you sure? (y/N): " confirm && [ "$$confirm" = "y" ] || exit 1
+	@echo "🧹 Cleaning up..."
+	@docker-compose down -v --rmi all
+	@docker system prune -af
+	@rm -rf logs/*
+	@echo "✅ Cleanup complete"
+
+.PHONY: clean-volumes
+clean-volumes: ## Remove all volumes
+	@echo "⚠️ WARNING: This will remove all volumes and data!"
+	@read -p "Are you sure? (y/N): " confirm && [ "$$confirm" = "y" ] || exit 1
+	@echo "🧹 Removing volumes..."
+	@docker-compose down -v
+	@echo "✅ Volumes removed"
+
+.PHONY: clean-logs
+clean-logs: ## Clear all log files
+	@echo "🧹 Clearing logs..."
+	@rm -rf logs/backend/* logs/frontend/*
+	@echo "✅ Logs cleared"
+
+# Utilities
+.PHONY: api-docs
+api-docs: ## Open API documentation
+	@echo "📚 Opening API documentation..."
+	@open http://localhost:8000/docs || xdg-open http://localhost:8000/docs || echo "Visit http://localhost:8000/docs"
+
+.PHONY: generate-types
+generate-types: ## Generate TypeScript types from OpenAPI
+	@echo "📝 Generating TypeScript types..."
+	@docker-compose exec backend node scripts/generate-types.js
+	@echo "✅ Types generated"
+
+.PHONY: update-deps
+update-deps: ## Update all dependencies
+	@echo "📦 Updating dependencies..."
+	@docker-compose exec backend poetry update
+	@docker-compose exec frontend npm update
+	@echo "✅ Dependencies updated"
+
+.PHONY: check-security
+check-security: ## Check for security vulnerabilities
+	@echo "🔒 Checking for security vulnerabilities..."
+	@docker-compose exec backend safety check
+	@docker-compose exec frontend npm audit
+	@echo "✅ Security check complete"
+
+# Docker compose shortcuts
+.PHONY: up
+up: dev ## Alias for 'make dev'
+
+.PHONY: start
+start: dev ## Alias for 'make dev'
+
+.PHONY: status
+status: ps ## Alias for 'make ps'
+
+# Production
+.PHONY: prod-build
 prod-build: ## Build production images
-	@echo -e "$(YELLOW)🏭 Building production images...$(NC)"
-	@docker-compose -f $(COMPOSE_PROD_FILE) build
-	@echo -e "$(GREEN)✅ Production build complete!$(NC)"
+	@echo "🏭 Building production images..."
+	@docker build -f backend/Dockerfile -t dipbot-backend:latest backend/
+	@docker build -f frontend/Dockerfile -t dipbot-frontend:latest frontend/
+	@echo "✅ Production build complete"
 
-prod-deploy: ## Deploy to production (requires additional setup)
-	@echo -e "$(YELLOW)🚀 Deploying to production...$(NC)"
-	@echo -e "$(RED)⚠️ Production deployment requires additional configuration$(NC)"
-	@echo -e "Please ensure you have:"
-	@echo -e "  - Updated production environment variables"
-	@echo -e "  - Configured your deployment target"
-	@echo -e "  - Set up proper secrets management"
-
-# ============================================
-# Utility Commands
-# ============================================
-info: ## Show project information
-	@echo -e "$(BLUE)📊 DipBot Project Information$(NC)"
-	@echo -e "$(YELLOW)==============================$(NC)"
-	@echo -e "Project: $(GREEN)$(PROJECT_NAME)$(NC)"
-	@echo -e "Python: $(GREEN)$(PYTHON_VERSION)$(NC)"
-	@echo -e "Node: $(GREEN)$(NODE_VERSION)$(NC)"
-	@echo -e "Docker: $(GREEN)$(shell docker --version)$(NC)"
-	@echo -e "Docker Compose: $(GREEN)$(shell docker-compose --version)$(NC)"
-
-check: ## Check system requirements
-	@echo -e "$(YELLOW)🔍 Checking system requirements...$(NC)"
-	@command -v docker >/dev/null 2>&1 && echo -e "$(GREEN)✅ Docker installed$(NC)" || echo -e "$(RED)❌ Docker not found$(NC)"
-	@command -v docker-compose >/dev/null 2>&1 && echo -e "$(GREEN)✅ Docker Compose installed$(NC)" || echo -e "$(RED)❌ Docker Compose not found$(NC)"
-	@command -v python$(PYTHON_VERSION) >/dev/null 2>&1 && echo -e "$(GREEN)✅ Python $(PYTHON_VERSION) installed$(NC)" || echo -e "$(YELLOW)⚠️ Python $(PYTHON_VERSION) not found (not required for Docker)$(NC)"
-	@command -v node >/dev/null 2>&1 && echo -e "$(GREEN)✅ Node.js installed$(NC)" || echo -e "$(YELLOW)⚠️ Node.js not found (not required for Docker)$(NC)"
-
-open: ## Open application in browser
-	@echo -e "$(YELLOW)🌐 Opening application...$(NC)"
-	@$(OPEN_CMD) http://localhost:5173 2>/dev/null || echo -e "$(YELLOW)Please open http://localhost:5173 in your browser$(NC)"
-
-# ============================================
-# Git Commands
-# ============================================
-git-hooks: ## Install git hooks
-	@echo -e "$(YELLOW)🪝 Installing git hooks...$(NC)"
-	@cp .github/hooks/* .git/hooks/ 2>/dev/null || echo -e "$(YELLOW)No git hooks found$(NC)"
-	@chmod +x .git/hooks/* 2>/dev/null || true
-	@echo -e "$(GREEN)✅ Git hooks installed!$(NC)"
+.PHONY: prod-deploy
+prod-deploy: ## Deploy to production (requires configuration)
+	@echo "🚀 Deploying to production..."
+	@echo "Not implemented - configure your deployment strategy"
 
 # Default target
-.DEFAULT: help
+.DEFAULT_GOAL := help

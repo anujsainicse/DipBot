@@ -1,0 +1,108 @@
+# Multi-stage Dockerfile for development with hot reload and debugging support
+
+ARG PYTHON_VERSION=3.11
+
+# Stage 1: Base image with system dependencies
+FROM python:${PYTHON_VERSION}-slim as base
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    # Build essentials
+    gcc \
+    g++ \
+    make \
+    # PostgreSQL client
+    libpq-dev \
+    postgresql-client \
+    # Development tools
+    curl \
+    git \
+    vim \
+    # Clean up
+    && rm -rf /var/lib/apt/lists/*
+
+# Set Python environment variables
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    POETRY_VERSION=1.7.1 \
+    POETRY_HOME="/opt/poetry" \
+    POETRY_VIRTUALENVS_IN_PROJECT=true \
+    POETRY_NO_INTERACTION=1 \
+    PYSETUP_PATH="/opt/pysetup" \
+    VENV_PATH="/opt/pysetup/.venv"
+
+# Add poetry to PATH
+ENV PATH="$POETRY_HOME/bin:$VENV_PATH/bin:$PATH"
+
+# Stage 2: Poetry installation
+FROM base as poetry
+
+# Install Poetry
+RUN curl -sSL https://install.python-poetry.org | python3 -
+
+# Stage 3: Dependencies installation
+FROM poetry as dependencies
+
+WORKDIR $PYSETUP_PATH
+
+# Copy dependency files
+COPY pyproject.toml poetry.lock* ./
+
+# Install runtime dependencies
+RUN poetry install --no-root --only main
+
+# Install development dependencies
+RUN poetry install --no-root --with dev,test
+
+# Stage 4: Development image
+FROM dependencies as development
+
+# Create app directory
+WORKDIR /app
+
+# Create non-root user
+RUN groupadd -r dipbot && useradd -r -g dipbot dipbot
+
+# Copy virtual environment from dependencies stage
+COPY --from=dependencies $PYSETUP_PATH $PYSETUP_PATH
+
+# Install additional development tools
+RUN pip install \
+    debugpy \
+    ipython \
+    ipdb \
+    black \
+    isort \
+    flake8 \
+    mypy \
+    pytest-watch \
+    watchdog[watchmedo]
+
+# Create necessary directories
+RUN mkdir -p /app/logs /app/.venv && \
+    chown -R dipbot:dipbot /app
+
+# Copy application code
+COPY --chown=dipbot:dipbot . /app
+
+# Switch to non-root user
+USER dipbot
+
+# Set Python path
+ENV PYTHONPATH=/app:$PYTHONPATH
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8000/api/v1/health || exit 1
+
+# Expose ports
+EXPOSE 8000 5678
+
+# Default command for development with hot reload
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app"]
+
+# Alternative commands:
+# Debug mode: python -m debugpy --listen 0.0.0.0:5678 --wait-for-client -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+# Production mode: gunicorn app.main:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
