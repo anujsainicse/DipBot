@@ -1,0 +1,507 @@
+# ============================================
+# DipBot .gitignore
+# ============================================
+# Comprehensive gitignore for Python/Node.js monorepo
+
+# ============================================
+# Environment and Configuration
+# ============================================
+# Environment variables (NEVER commit these!)
+.env
+.env.local
+.env.*.local
+.env.production
+.env.staging
+
+# Local configuration
+*.local
+config.local.json
+settings.local.json
+
+# ============================================
+# Python / Backend
+# ============================================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+pip-wheel-metadata/
+
+# Virtual environments
+venv/
+ENV/
+env/
+backend/venv/
+backend/ENV/
+backend/env/
+.venv/
+.virtualenv/
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Testing
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+.pytest_cache/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+pytest-report.xml
+.ruff_cache/
+
+# Type checking
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+
+# Profiling
+*.prof
+*.lprof
+.prof/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+*.ipynb_checkpoints
+
+# IPython
+profile_default/
+ipython_config.py
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+celerybeat-schedule.db
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+backend/*.db
+backend/*.sqlite3
+
+# Flask/FastAPI
+instance/
+.webassets-cache
+.scrapy
+
+# Sphinx documentation
+docs/_build/
+doc/_build/
+
+# PyBuilder
+target/
+
+# pyenv
+.python-version
+
+# pipenv
+Pipfile.lock
+
+# poetry
+poetry.lock
+
+# Alembic
+alembic.ini.local
+alembic/versions/*.pyc
+
+# ============================================
+# Node.js / Frontend
+# ============================================
+# Dependencies
+node_modules/
+frontend/node_modules/
+jspm_packages/
+bower_components/
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+.nuxt/
+.cache/
+.parcel-cache/
+frontend/dist/
+frontend/build/
+frontend/.next/
+frontend/.nuxt/
+
+# Vite
+frontend/.vite/
+frontend/dist-ssr/
+*.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+pnpm-debug.log*
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Testing
+coverage/
+.nyc_output/
+frontend/coverage/
+frontend/.nyc_output/
+*.lcov
+test-results/
+frontend/test-results/
+
+# TypeScript
+*.tsbuildinfo
+frontend/*.tsbuildinfo
+.tsc-cache/
+
+# Optional npm cache directory
+.npm/
+
+# Optional eslint cache
+.eslintcache
+
+# Optional stylelint cache
+.stylelintcache
+
+# Yarn
+.yarn-integrity
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
+.pnp.*
+
+# pnpm
+pnpm-lock.yaml
+
+# ============================================
+# Docker
+# ============================================
+# Docker volumes
+postgres-data/
+redis-data/
+backend-logs/
+
+# Docker override files
+docker-compose.override.yml
+docker-compose.*.override.yml
+
+# ============================================
+# IDE and Editors
+# ============================================
+# Visual Studio Code
+.vscode/
+*.code-workspace
+.history/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# PyCharm
+.idea/
+*.iml
+
+# Sublime Text
+*.sublime-workspace
+*.sublime-project
+
+# Vim
+*.swp
+*.swo
+*.swn
+*.bak
+*~
+.vim/
+
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+auto-save-list
+tramp
+.\#*
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.stackdump
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk
+
+# Linux
+.directory
+.Trash-*
+.nfs*
+
+# ============================================
+# Application Specific
+# ============================================
+# Logs
+logs/
+*.log
+backend/logs/
+frontend/logs/
+log/
+tmp/
+temp/
+
+# Uploads
+uploads/
+media/
+static/collected/
+backend/uploads/
+backend/media/
+
+# Backups
+backups/
+*.backup
+*.bak
+*.old
+
+# Cache
+cache/
+.cache/
+backend/cache/
+frontend/.cache/
+
+# Sessions
+sessions/
+backend/sessions/
+
+# Temporary files
+*.tmp
+*.temp
+.tmp/
+.temp/
+
+# Private keys and certificates
+*.pem
+*.key
+*.crt
+*.cer
+*.pfx
+*.p12
+private/
+certs/
+certificates/
+
+# Secrets (additional safety)
+secrets/
+*.secret
+credentials.json
+service-account.json
+
+# Database dumps
+*.dump
+*.sql.gz
+dumps/
+
+# ============================================
+# CI/CD
+# ============================================
+# GitHub Actions
+.github/actions/*/node_modules/
+
+# CircleCI
+.circleci/config.local.yml
+
+# Travis CI
+.travis.local.yml
+
+# Jenkins
+jenkins/secrets/
+
+# ============================================
+# Monitoring and Analytics
+# ============================================
+# Sentry
+.sentryclirc
+
+# New Relic
+newrelic.js
+newrelic_agent.log
+
+# DataDog
+.datadog/
+
+# ============================================
+# Miscellaneous
+# ============================================
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Ansible
+*.retry
+ansible/vault_pass.txt
+
+# Kubernetes
+kubeconfig
+*.kubeconfig
+
+# Helm
+charts/*/charts/
+charts/*/Chart.lock
+
+# AWS
+.aws/
+
+# Google Cloud
+.gcloud/
+.gsutil/
+
+# Azure
+.azure/
+
+# Serverless
+.serverless/
+
+# Webpack
+.webpack/
+
+# Rollup
+.rollup.cache/
+
+# Storybook
+storybook-static/
+frontend/storybook-static/
+
+# GraphQL
+schema.graphql.local
+
+# Lock files (optionally commit these)
+# Uncomment if you don't want to track lock files
+# package-lock.json
+# yarn.lock
+# pnpm-lock.yaml
+# Pipfile.lock
+# poetry.lock
+
+# ============================================
+# Project Specific Ignores
+# ============================================
+# Trading data
+data/
+market_data/
+historical_data/
+*.csv
+*.xlsx
+*.parquet
+
+# ML Models
+models/
+*.h5
+*.pkl
+*.joblib
+*.onnx
+checkpoint/
+
+# Reports
+reports/
+*.pdf
+*.docx
+*.xlsx
+
+# Screenshots
+screenshots/
+*.png
+*.jpg
+*.jpeg
+*.gif
+
+# Videos
+videos/
+*.mp4
+*.avi
+*.mov
+
+# Archives
+*.zip
+*.tar
+*.tar.gz
+*.rar
+*.7z
+
+# Custom
+TODO.md
+NOTES.md
+scratch/
+playground/
+experiments/
